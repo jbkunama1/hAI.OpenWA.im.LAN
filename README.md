@@ -1,9 +1,27 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/jbkunama1/hAI.OpenWA.im.LAN/main/logo_OPENWA.LAN.png" alt="hAI OpenWA im LAN Logo" width="400"/>
+
 # 🤖 hAI · OpenWA im LAN
+### *WhatsApp API Gateway — lokal, ohne Cloud, ohne Traefik*
 
-*WhatsApp API Gateway — lokal, ohne Cloud, ohne Traefik*
+<br/>
 
-> 💡 **Dieser Guide** löst alle bekannten Probleme beim Betrieb von OpenWA
-> in einem lokalen Netzwerk — ohne Traefik, ohne Cloudflare-Timeout, ohne Dependency-Chaos.
+[![based on](https://img.shields.io/badge/based%20on-OpenWA-6366f1?style=for-the-badge&logo=github)](https://github.com/rmyndharis/OpenWA)
+[![docker](https://img.shields.io/badge/Docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docker.com)
+[![portainer](https://img.shields.io/badge/Portainer-Stack-13BEF9?style=for-the-badge&logo=portainer&logoColor=white)](https://portainer.io)
+[![ghcr.io](https://img.shields.io/badge/ghcr.io-image%20available-2496ED?style=for-the-badge&logo=github&logoColor=white)](https://github.com/jbkunama1/hAI.OpenWA.im.LAN/pkgs/container/openwa-api)
+[![license](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](LICENSE)
+
+<br/>
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/highfish)
+
+<br/>
+
+> 💡 **Ein Container, ein Port: Dashboard und API laufen zusammen. Konfiguration komplett über die Env-Variablen deines Portainer-Stacks.**
+
+</div>
 
 ---
 
@@ -11,12 +29,11 @@
 
 - [🤔 Warum dieser Guide?](#-warum-dieser-guide)
 - [✅ Voraussetzungen](#-voraussetzungen)
-- [🔨 Schritt 1 – Images lokal bauen](#-schritt-1--images-lokal-bauen)
-- [🐳 Schritt 2 – Portainer Stack](#-schritt-2--portainer-stack)
-- [⚡ Schnellstart mit ghcr.io (Empfohlen)](#-schnellstart-mit-ghcrio-empfohlen)
-- [🧪 Schritt 3 – API testen](#-schritt-3--api-testen)
-- [🖥️ Schritt 4 – Dashboard öffnen](#-schritt-4--dashboard-öffnen)
-- [🔄 Auto-Update per Cron](#-auto-update-per-cron)
+- [⚡ Schnellstart mit ghcr.io](#-schnellstart-mit-ghcrio)
+- [🧪 API testen und Dashboard öffnen](#-api-testen-und-dashboard-öffnen)
+- [🌐 Reverse Proxy](#-reverse-proxy)
+- [🔄 Updates](#-updates)
+- [🔨 Eigenes Image bauen (optional)](#-eigenes-image-bauen-optional)
 - [🐛 Bekannte Probleme & Lösungen](#-bekannte-probleme--lösungen)
 - [🔌 Ports](#-ports)
 
@@ -24,16 +41,15 @@
 
 ## 🤔 Warum dieser Guide?
 
-Das offizielle [OpenWA-Repo](https://github.com/rmyndharis/OpenWA) ist für Production mit **Traefik** ausgelegt.
-Wer OpenWA aber auf einem **Heimserver, NAS oder Pi** ohne Traefik betreiben will, läuft direkt in mehrere Fallstricke:
+Das offizielle [OpenWA-Repo](https://github.com/rmyndharis/OpenWA) ist auf Production mit **Traefik** ausgelegt. Wer OpenWA auf einem Heimserver, NAS oder Pi betreiben will, braucht ein fertiges Image und einen schlanken Stack.
 
-| ⚠️ Problem | 🔍 Ursache | ✅ Lösung hier |
-|---|---|---|
-| `host not found in upstream "openwa"` | nginx.conf erwartet Traefik-Netzwerk | Standalone NGINX, kein Upstream-Proxy |
-| `npm error ERESOLVE` | `vite@8` inkompatibel mit `@vitejs/plugin-react@5` | Node 20 + `--legacy-peer-deps` |
-| ⏱️ Error 524 / Timeout | Build dauert >100s, Proxy bricht ab | **Beide** Images per SSH bauen — nicht in Portainer |
-| `401 Invalid API key` | `X-API-Key`-Header fehlt oder Key falsch | Richtige Env-Variable + korrekter Header |
-| NGINX-Standardseite | Falsches Dockerfile verwendet | Lokale Images `openwa-api:local` + `openwa-dashboard:local` nutzen |
+Das Upstream-Image enthält das Dashboard bereits und liefert es auf **demselben Port** wie die API aus (`2785`). Es gibt deshalb:
+
+- **kein separates Dashboard-Image** und keinen zweiten Container,
+- **kein `VITE_API_URL`** (Build-Zeit-Variable, wird nur für ein getrennt gehostetes Dashboard gebraucht),
+- **keine zwei Subdomains** — ein Proxy Host reicht.
+
+Die Images baut ein GitHub-Workflow dieses Repos und legt sie in der GitHub Container Registry ab. Dein Stack zieht sie wie jedes andere Image.
 
 ---
 
@@ -41,12 +57,8 @@ Wer OpenWA aber auf einem **Heimserver, NAS oder Pi** ohne Traefik betreiben wil
 
 ```
 🖥️  Server mit Docker & Docker Compose
-📦  Portainer (optional — Stack-YAML läuft auch direkt)
+📦  Portainer (optional — die Compose-Datei läuft auch direkt)
 🌐  Externes Docker-Netzwerk
-🔑  SSH-Zugang zum Server
-🌍  Zwei Subdomains:
-       Dashboard: YOURS
-       API:       YOURS
 ```
 
 Netzwerk anlegen (falls noch nicht vorhanden):
@@ -57,121 +69,60 @@ docker network create highfishNetwork
 
 ---
 
-## ⚡ Schnellstart mit ghcr.io (Empfohlen)
+## ⚡ Schnellstart mit ghcr.io
 
-Für die meisten Nutzer ist es am einfachsten, die bereits fertig gebauten Docker-Images aus der **GitHub Container Registry (ghcr.io)** zu verwenden. Dies erspart den lokalen Build-Prozess und läuft direkt.
-
-### Images ziehen
+### 1. Key erzeugen
 
 ```bash
-docker pull ghcr.io/jbkunama1/openwa-api:latest
-docker pull ghcr.io/jbkunama1/openwa-dashboard:latest
+openssl rand -hex 32
 ```
 
-### Portainer Stack mit ghcr.io
+### 2. Stack in Portainer anlegen
 
-Nutze die Datei `docker-compose.ghcr.yml` aus diesem Repository oder kopiere diesen YAML-Block direkt in deinen Portainer Stack. Ersetze `YOUR_SECURE_API_KEY_HERE` durch einen sicheren Key.
+Stacks → **Add stack** → **Web editor** (YAML unten einfügen) oder **Repository** (`https://github.com/jbkunama1/hAI.OpenWA.im.LAN`, Compose path `docker-compose.ghcr.yml`).
 
----
+Unter **Environment variables** trägst du ein:
 
-## 🔨 Schritt 1 – Images lokal bauen
+| Variable | Pflicht | Standard | Bedeutung |
+|---|---|---|---|
+| `API_MASTER_KEY` | ✅ | — | Master-Key für API und Dashboard-Login. Der Stack startet nicht ohne. |
+| `OPENWA_PORT` | | `2785` | Host-Port für Dashboard und API |
+| `OPENWA_TAG` | | `latest` | Image-Tag, z. B. ein `sha-…`-Tag zum Festpinnen |
+| `LOG_LEVEL` | | `info` | Log-Level |
 
-> ⚠️ **Den Build NICHT über Portainer starten!**
-> Der Prozess dauert länger als das Proxy-Timeout (~100 Sekunden)
-> und schlägt mit **Error 524** fehl.
-> → Einmalig per SSH bauen, danach läuft alles automatisch.
-
-### 1a – Backend-API bauen
-
-```bash
-# 📥 Repo klonen
-cd /opt
-git clone --depth=1 https://github.com/rmyndharis/OpenWA.git openwa-src
-
-# 🏗️ Backend-Image bauen (~3–5 Min, npm warn deprecated = normal, kein Fehler)
-docker build \
-  https://github.com/rmyndharis/OpenWA.git#main \
-  -t openwa-api:local
-```
-
-### 1b – Dashboard bauen
-
-```bash
-cd /opt/openwa-src/dashboard
-
-# 🔧 Bekannte Dependency-Konflikte fixen
-# Problem: vite@8 ist inkompatibel mit @vitejs/plugin-react@5.1.4
-sed -i 's/RUN npm ci/RUN npm ci --legacy-peer-deps/' Dockerfile
-
-# 🏗️ Dashboard-Image bauen
-# VITE_API_URL zeigt auf die API-Subdomain
-docker build \
-  --build-arg VITE_API_URL=https://YOURS \
-  -t openwa-dashboard:local \
-  .
-```
-
-> 💡 **VITE_API_URL** ist eine **Build-Zeit-Variable** — sie wird fest ins JS-Bundle eingebaut.
-> Das Dashboard unter `YOURS` spricht die API unter `YOURS` an.
-
-### ✅ Prüfen ob beide Images da sind
-
-```bash
-docker images | grep openwa
-# Erwartete Ausgabe:
-# openwa-api        local   abc123...   5 minutes ago   ~500MB
-# openwa-dashboard  local   def456...   2 minutes ago   ~45MB
-```
-
----
-
-## 🐳 Schritt 2 – Portainer Stack
-
-Neuen Stack in Portainer anlegen → **Web Editor** → YAML einfügen:
+Der Inhalt von `docker-compose.ghcr.yml`:
 
 ```yaml
-version: "3.8"
-
 services:
 
-  # ─────────────────────────────────────────────────────────
-  # 🤖 OpenWA API (lokal gebaut)
-  # ─────────────────────────────────────────────────────────
+  # OpenWA API inkl. Dashboard (gleicher Port, gleiche Origin)
   openwa-api:
-    image: openwa-api:local          # ← Schritt 1a muss vorher ausgeführt werden!
+    image: ghcr.io/jbkunama1/openwa-api:${OPENWA_TAG:-latest}
     container_name: openwa
     restart: unless-stopped
     ports:
-      - "2785:2785"
+      - "${OPENWA_PORT:-2785}:2785"
     environment:
       NODE_ENV: production
       PORT: 2785
-      LOG_LEVEL: info
-      # 📄 Datenbank
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt}
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
-      # 💬 WhatsApp Engine
       ENGINE_TYPE: whatsapp-web.js
       SESSION_DATA_PATH: /app/data/sessions
       PUPPETEER_HEADLESS: "true"
       PUPPETEER_ARGS: --no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage,--disable-gpu
-      # 📁 Storage
       STORAGE_TYPE: local
       STORAGE_LOCAL_PATH: /app/data/media
-      # ⚡ Redis (deaktiviert)
       REDIS_ENABLED: "false"
-      # 🌱 Webhook
       WEBHOOK_TIMEOUT: "10000"
       WEBHOOK_MAX_RETRIES: "3"
       WEBHOOK_RETRY_DELAY: "5000"
-      # 🛡️ Rate Limiting
       RATE_LIMIT_TTL: "60"
       RATE_LIMIT_MAX: "100"
-      # 🔌 Plugins
       PLUGINS_ENABLED: "true"
       PLUGINS_DIR: /app/data/plugins
-      # 🔑 API Key — sicheren Wert setzen!
-      API_MASTER_KEY: "YOUR_SECURE_API_KEY_HERE"
     volumes:
       - openwa-data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -184,20 +135,6 @@ services:
     networks:
       - highfishNetwork
 
-  # ─────────────────────────────────────────────────────────
-  # 🖥️ Dashboard (lokal gebaut — kein Build in Portainer)
-  # ─────────────────────────────────────────────────────────
-  dashboard:
-    image: openwa-dashboard:local    # ← Schritt 1b muss vorher ausgeführt werden!
-    container_name: openwa-dashboard
-    restart: unless-stopped
-    ports:
-      - "8085:80"
-    depends_on:
-      - openwa-api
-    networks:
-      - highfishNetwork
-
 volumes:
   openwa-data:
     driver: local
@@ -207,190 +144,81 @@ networks:
     external: true
 ```
 
-> 🔑 **API_MASTER_KEY** — einen zufälligen, sicheren Wert generieren:
-> ```bash
-> openssl rand -hex 32
-> ```
-> Diesen Key beim Dashboard-Login eingeben und als `X-API-Key`-Header in allen API-Requests verwenden.
-
-### Nginx Proxy Manager Konfiguration
-
-Zwei separate Proxy Hosts anlegen:
-
-**Dashboard:**
-
-| Feld | Wert |
-|---|---|
-| Domain | `YOURS` |
-| Forward Hostname | `openwa-dashboard` |
-| Forward Port | `80` |
-
-**API:**
-
-| Feld | Wert |
-|---|---|
-| Domain | `YOURS` |
-| Forward Hostname | `openwa` |
-| Forward Port | `2785` |
-
-> 💡 Da API und Dashboard auf **verschiedenen Subdomains** laufen, sind keine Custom Locations nötig — jede Subdomain bekommt einen eigenen Proxy Host.
-
 ---
 
-## 🧪 Schritt 3 – API testen
+## 🧪 API testen und Dashboard öffnen
 
 ```bash
 # 🟢 Health Check (öffentlich — kein Key erforderlich)
-curl -i https://YOURS/api/health
+curl -i http://DEINE_SERVER_IP:2785/api/health
 
 # 🔐 Authentifizierter Endpoint (Key erforderlich)
-curl -i https://YOURS/api/health/detailed \
-  -H "X-API-Key: YOUR_SECURE_API_KEY_HERE"
+curl -i http://DEINE_SERVER_IP:2785/api/health/detailed \
+  -H "X-API-Key: DEIN_API_MASTER_KEY"
 ```
 
-**✅ Erwartete Antwort (200 OK):**
-
-```json
-{
-  "status": "ok",
-  "version": "0.1.0",
-  "uptime": 120,
-  "checks": {
-    "database": "ok"
-  }
-}
+```
+🖥️  Dashboard:  http://DEINE_SERVER_IP:2785/
+📖  Swagger:    http://DEINE_SERVER_IP:2785/api/docs
+🔑  Login:      API_MASTER_KEY
 ```
 
-**❌ Bei `401 Invalid API key`** — Key im Container prüfen:
-
-```bash
-docker exec -it openwa env | grep API_MASTER_KEY
-# Ausgabe muss exakt dem gesetzten Key entsprechen
-```
+Eine API-URL musst du im Dashboard nicht eintragen: Es spricht die API auf der eigenen Origin an.
 
 ---
 
-## 🖥️ Schritt 4 – Dashboard öffnen
+## 🌐 Reverse Proxy
 
-```
-🌐  Dashboard:  https://YOURS
-🔗  API-URL:    https://YOURS
-🔑  API-Key:    YOUR_SECURE_API_KEY_HERE
-```
+Hinter dem Nginx Proxy Manager brauchst du **einen** Proxy Host:
+
+| Feld | Wert |
+|---|---|
+| Domain | `openwa.deine-domain.tld` |
+| Forward Hostname | `openwa` |
+| Forward Port | `2785` |
+| Websockets Support | ✅ an (Live-Updates im Dashboard laufen über Socket.IO) |
+| SSL | Let's Encrypt / dein Zertifikat, HTTP→HTTPS erzwingen |
+
+> 🔒 Das Dashboard meldet dich über ein Session-Cookie an (`HttpOnly; SameSite=Strict`, Upstream). Betreibe es deshalb über **HTTPS** und biete Dashboard und API unter **derselben Domain** an.
 
 ---
 
-## 🔄 Auto-Update per Cron
+## 🔄 Updates
 
-Das Skript prüft täglich ob sich etwas im `dashboard/`-Ordner geändert hat.
-Nur dann wird neu gebaut. Alte Images werden automatisch aufgeräumt — es bleiben immer die **2 neuesten** erhalten.
+Im Portainer-Stack: **Update the stack** → **Re-pull image and redeploy**. Die Daten bleiben im Volume `openwa-data`.
 
-### Skript anlegen
+Wer reproduzierbar bleiben will, setzt `OPENWA_TAG` auf einen konkreten Tag (z. B. `sha-abc1234`) und ändert ihn bewusst.
 
-```bash
-cat > /opt/openwa-update.sh << 'EOF'
-#!/bin/bash
-set -e
+Das Image wird bei jedem Push auf `main` und bei Tags `v*` neu gebaut (`.github/workflows/docker-build-push.yml`, amd64 und arm64).
 
-REPO_DIR="/opt/openwa-src"
-IMAGE_NAME="openwa-dashboard"
-VITE_API_URL="https://YOURS"
-LOG_PREFIX="[openwa-update $(date '+%Y-%m-%d %H:%M:%S')]"
+---
 
-echo "$LOG_PREFIX 🚀 Start"
+## 🔨 Eigenes Image bauen (optional)
 
-cd "$REPO_DIR"
-git fetch origin main
-CHANGES=$(git diff HEAD origin/main --name-only | grep "^dashboard/" || true)
-git pull origin main
-
-# 🔧 Dockerfile-Fixes nach jedem git pull neu anwenden
-sed -i 's/RUN npm ci/RUN npm ci --legacy-peer-deps/' dashboard/Dockerfile
-
-if [ -z "$CHANGES" ]; then
-  echo "$LOG_PREFIX ✅ Keine Dashboard-Änderungen, überspringe Build."
-  exit 0
-fi
-
-echo "$LOG_PREFIX 🔨 Änderungen erkannt, baue neu..."
-
-TIMESTAMP=$(date '+%Y%m%d%H%M%S')
-docker build \
-  --build-arg VITE_API_URL="$VITE_API_URL" \
-  -t "$IMAGE_NAME:$TIMESTAMP" \
-  -t "$IMAGE_NAME:latest" \
-  -t "$IMAGE_NAME:local" \
-  "$REPO_DIR/dashboard"
-
-docker restart openwa-dashboard
-echo "$LOG_PREFIX ☑️  Container neu gestartet."
-
-# 🧹 Alte Images aufräumen: nur 2 neueste behalten
-echo "$LOG_PREFIX 🗑️  Räume alte Images auf..."
-docker images "$IMAGE_NAME" --format "{{.Tag}}\t{{.ID}}" \
-  | grep -v "latest\|local" \
-  | sort -r \
-  | tail -n +3 \
-  | awk '{print $2}' \
-  | xargs -r docker rmi
-
-echo "$LOG_PREFIX ✅ Fertig. Aktuelle Images:"
-docker images "$IMAGE_NAME"
-EOF
-
-chmod +x /opt/openwa-update.sh
-```
-
-### Cron einrichten
+Nur nötig, wenn du ohne ghcr.io arbeiten willst. Den Build **nicht über Portainer** starten: Er dauert länger als das Proxy-Timeout (~100 s) und endet mit **Error 524**. Per SSH bauen:
 
 ```bash
-crontab -e
-# Zeile einfügen — läuft täglich um 3:00 Uhr:
-0 3 * * * /opt/openwa-update.sh >> /var/log/openwa-update.log 2>&1
+docker build https://github.com/rmyndharis/OpenWA.git#main -t openwa-api:local
 ```
 
-### Manuell testen & Logs prüfen
-
-```bash
-# Einmalig manuell ausführen
-/opt/openwa-update.sh
-
-# Logs live verfolgen
-tail -f /var/log/openwa-update.sh
-```
+Danach im Stack `image: openwa-api:local` eintragen. Das Dashboard ist im Image enthalten, ein zweiter Build entfällt.
 
 ---
 
 ## 🐛 Bekannte Probleme & Lösungen
 
 <details>
-<summary>❌ <b>host not found in upstream "openwa"</b></summary>
+<summary>❌ <b>Stack startet nicht: „API_MASTER_KEY fehlt"</b></summary>
 
-**Ursache:** Das Dashboard-`Dockerfile.traefik` nutzt einen nginx-Upstream der nur im Traefik-Netzwerk auflösbar ist.
+**Ursache:** Die Env-Variable ist im Portainer-Stack nicht gesetzt.
 
-**Lösung:** Sicherstellen dass im Stack `image: openwa-dashboard:local` steht, **nicht** ein `build:`-Block der auf das GitHub-Repo zeigt. Das lokal gebaute Image enthält die richtige `nginx.conf` ohne Upstream-Proxy.
-</details>
-
-<details>
-<summary>❌ <b>npm error ERESOLVE / exit code 1</b></summary>
-
-**Ursache:** `vite@8.x` (im Repo) ist inkompatibel mit `@vitejs/plugin-react@5.1.4` (unterstützt nur bis vite@7).
-
-**Lösung:** Den `sed`-Befehl aus Schritt 1b ausführen — `npm ci --legacy-peer-deps` setzen.
-</details>
-
-<details>
-<summary>❌ <b>Error 524 / Timeout beim Portainer-Deploy</b></summary>
-
-**Ursache:** Cloudflare und andere Proxies trennen HTTP-Verbindungen nach ~100 Sekunden. Der npm-Build dauert länger.
-
-**Lösung:** **Beide** Images (API + Dashboard) **nie** über Portainer bauen. Immer per SSH (Schritt 1). Danach nur noch `image: openwa-api:local` und `image: openwa-dashboard:local` im Stack.
+**Lösung:** Unter *Environment variables* `API_MASTER_KEY` anlegen und den Stack neu deployen.
 </details>
 
 <details>
 <summary>❌ <b>401 Invalid API key</b></summary>
 
-**Ursache:** `API_MASTER_KEY` ist leer, falsch geschrieben, oder der falsche Header wird verwendet.
+**Ursache:** `API_MASTER_KEY` ist leer, falsch oder der falsche Header wird verwendet.
 
 **Lösung:**
 ```bash
@@ -398,24 +226,32 @@ tail -f /var/log/openwa-update.sh
 docker exec -it openwa env | grep API_MASTER_KEY
 
 # Korrekter Header in curl:
-curl -H "X-API-Key: DEIN_KEY" https://YOURS/api/health/detailed
+curl -H "X-API-Key: DEIN_KEY" http://DEINE_SERVER_IP:2785/api/health/detailed
 ```
 </details>
 
 <details>
-<summary>❌ <b>NGINX zeigt nur Standardseite</b></summary>
+<summary>❌ <b>Dashboard-Login klappt nicht, obwohl der Key stimmt</b></summary>
 
-**Ursache:** Falsches Image oder Build nicht ausgeführt.
+**Ursache:** Der Browser speichert das Session-Cookie nicht. Das passiert bei einer Domain, die nicht zur API gehört, bei blockierten Drittanbieter-Cookies oder bei einem `Secure`-Cookie über reines HTTP (Upstream-FAQ).
 
-**Lösung:** Schritt 1b erneut ausführen, dann `docker images | grep openwa-dashboard` prüfen. Image muss vorhanden sein bevor der Stack deployed wird.
+**Lösung:** Dashboard und API über dieselbe Domain per **HTTPS** ausliefern (siehe Reverse Proxy).
 </details>
 
 <details>
-<summary>❌ <b>npm warn deprecated ... (viele Zeilen)</b></summary>
+<summary>❌ <b>Error 524 / Timeout beim Build in Portainer</b></summary>
 
-**Ursache:** Veraltete Abhängigkeiten im Upstream-Repo.
+**Ursache:** Cloudflare und andere Proxies trennen HTTP-Verbindungen nach ~100 Sekunden.
 
-**Lösung:** Keine — das sind nur **Warnings**, keine Fehler. Der Build läuft trotzdem durch.
+**Lösung:** Nicht in Portainer bauen. Das fertige ghcr.io-Image ziehen oder per SSH bauen (siehe oben).
+</details>
+
+<details>
+<summary>❌ <b>Alter Stack mit <code>openwa-dashboard</code> (Port 8085)</b></summary>
+
+**Ursache:** Frühere Versionen dieses Guides nutzten ein zweites Dashboard-Image.
+
+**Lösung:** Stack auf die neue Compose-Datei umstellen, den Container `openwa-dashboard` und das Image `openwa-dashboard` entfernen. Das Volume `openwa-data` bleibt unverändert, Sessions und Daten bleiben erhalten. Der Cron-Job `/opt/openwa-update.sh` wird nicht mehr gebraucht.
 </details>
 
 ---
@@ -424,10 +260,9 @@ curl -H "X-API-Key: DEIN_KEY" https://YOURS/api/health/detailed
 
 | Service | Port | URL | Beschreibung |
 |---|---|---|---|
-| 🤖 API | `2785` | `https://YOURS/api` | REST API |
-| 📄 Swagger | `2785` | `https://YOURS/api/docs` | Interaktive API-Doku |
-| 🖥️ Dashboard | `8085` | `https://YOURS` | Web-UI (via Reverse Proxy) |
-| 🖥️ Dashboard | `8085` | `http://YOURS:8085` | Web-UI (LAN direkt) |
+| 🖥️ Dashboard | `2785` | `http://IP:2785/` | Web-UI |
+| 🤖 API | `2785` | `http://IP:2785/api` | REST API |
+| 📖 Swagger | `2785` | `http://IP:2785/api/docs` | Interaktive API-Doku |
 
 ---
 
@@ -444,6 +279,6 @@ curl -H "X-API-Key: DEIN_KEY" https://YOURS/api/health/detailed
 
 **hAI · OpenWA im LAN** — Self-hosted, Open Source, kein Cloud-Zwang 🏠
 
-<sub>Erstellt von <a href="https://github.com/jbkunama1">therealteacher</a> · Karlsruhe 🇩🇪</sub>
+<sub>Erstellt von <a href="https://github.com/jbkunama1">therealteacher</a> · Karlsruhe 🇩🇪 · <a href="README_EN.md">English version</a></sub>
 
 </div>
