@@ -1,21 +1,20 @@
-version: "3.8"
-
 services:
 
-  # ----------------------------------------------------------------------
-  # OpenWA API (using ghcr.io image)
-  # ----------------------------------------------------------------------
+  # OpenWA API inkl. Dashboard (gleicher Port, gleiche Origin)
+  # Dashboard: http://<host>:2785/   API: http://<host>:2785/api   Swagger: /api/docs
   openwa-api:
-    image: ghcr.io/jbkunama1/openwa-api:latest # Use ghcr.io image
+    image: ghcr.io/jbkunama1/openwa-api:${OPENWA_TAG:-latest}
     container_name: openwa
     restart: unless-stopped
     ports:
-      - "2785:2785"
+      - "${OPENWA_PORT:-2785}:2785"
     environment:
       NODE_ENV: production
       PORT: 2785
-      LOG_LEVEL: info
-      # Database
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Pflicht: im Portainer-Stack unter Environment variables setzen (openssl rand -hex 32)
+      API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt}
+      # Datenbank
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
       # WhatsApp Engine
@@ -26,7 +25,7 @@ services:
       # Storage
       STORAGE_TYPE: local
       STORAGE_LOCAL_PATH: /app/data/media
-      # Redis (deactivated)
+      # Redis aus
       REDIS_ENABLED: "false"
       # Webhook
       WEBHOOK_TIMEOUT: "10000"
@@ -38,8 +37,6 @@ services:
       # Plugins
       PLUGINS_ENABLED: "true"
       PLUGINS_DIR: /app/data/plugins
-      # API Key - set a secure value!
-      API_MASTER_KEY: "YOUR_SECURE_API_KEY_HERE"
     volumes:
       - openwa-data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -49,20 +46,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    networks:
-      - highfishNetwork
-
-  # ----------------------------------------------------------------------
-  # Dashboard (using ghcr.io image)
-  # ----------------------------------------------------------------------
-  dashboard:
-    image: ghcr.io/jbkunama1/openwa-dashboard:latest # Use ghcr.io image
-    container_name: openwa-dashboard
-    restart: unless-stopped
-    ports:
-      - "8085:80"
-    depends_on:
-      - openwa-api
     networks:
       - highfishNetwork
 
