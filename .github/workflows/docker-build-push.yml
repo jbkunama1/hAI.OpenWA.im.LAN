@@ -29,8 +29,14 @@ jobs:
           - name: openwa-dashboard
             context: https://github.com/rmyndharis/OpenWA.git#main
             dockerfile: dashboard/Dockerfile
-            build-args: --build-arg VITE_API_URL=https://openwa.example.com
+            build-args: VITE_API_URL=${{ vars.VITE_API_URL }}
     steps:
+      - name: Check VITE_API_URL for dashboard
+        if: matrix.image.name == 'openwa-dashboard' && vars.VITE_API_URL == ''
+        run: |
+          echo "::error::Repository variable VITE_API_URL is not set (Settings > Secrets and variables > Actions > Variables)."
+          exit 1
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
