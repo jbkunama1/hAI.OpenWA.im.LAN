@@ -87,7 +87,7 @@ Under **Environment variables** set:
 |---|---|---|---|
 | `API_MASTER_KEY` | ✅ | — | Master key for the API and dashboard login. The stack will not start without it. |
 | `OPENWA_PORT` | | `2785` | Host port for dashboard and API |
-| `OPENWA_TAG` | | `latest` | Image tag, e.g. a `sha-…` tag to pin a version |
+| `OPENWA_TAG` | | `latest` | Image tag, e.g. `v0.39.2` or a `sha-…` tag to pin a version |
 | `LOG_LEVEL` | | `info` | Log level |
 
 Contents of `docker-compose.ghcr.yml`:
@@ -125,7 +125,6 @@ services:
       PLUGINS_DIR: /app/data/plugins
     volumes:
       - openwa-data:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:2785/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
       interval: 30s
@@ -187,9 +186,9 @@ Behind Nginx Proxy Manager you need **one** proxy host:
 
 In the Portainer stack: **Update the stack** → **Re-pull image and redeploy**. Your data stays in the `openwa-data` volume.
 
-For reproducible deployments set `OPENWA_TAG` to a concrete tag (e.g. `sha-abc1234`) and change it deliberately.
+The workflow builds a **pinned upstream version** (`UPSTREAM_REF` in `.github/workflows/docker-build-push.yml`, currently `v0.39.2`; amd64 and arm64). A newer upstream release only arrives once you change the tag there. The image carries the tags `latest`, `v0.39.2` and `sha-…`.
 
-The image is rebuilt on every push to `main` and on `v*` tags (`.github/workflows/docker-build-push.yml`, amd64 and arm64).
+For reproducible deployments set `OPENWA_TAG` to `v0.39.2` (or a `sha-…` tag) and change it deliberately.
 
 ---
 
@@ -198,7 +197,7 @@ The image is rebuilt on every push to `main` and on `v*` tags (`.github/workflow
 Only needed if you want to work without ghcr.io. **Do not** start the build through Portainer: it takes longer than the proxy timeout (~100 s) and fails with **Error 524**. Build via SSH:
 
 ```bash
-docker build https://github.com/rmyndharis/OpenWA.git#main -t openwa-api:local
+docker build https://github.com/rmyndharis/OpenWA.git#v0.39.2 -t openwa-api:local
 ```
 
 Then set `image: openwa-api:local` in the stack. The dashboard is part of the image, so there is no second build.

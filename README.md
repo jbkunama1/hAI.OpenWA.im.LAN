@@ -87,7 +87,7 @@ Unter **Environment variables** trägst du ein:
 |---|---|---|---|
 | `API_MASTER_KEY` | ✅ | — | Master-Key für API und Dashboard-Login. Der Stack startet nicht ohne. |
 | `OPENWA_PORT` | | `2785` | Host-Port für Dashboard und API |
-| `OPENWA_TAG` | | `latest` | Image-Tag, z. B. ein `sha-…`-Tag zum Festpinnen |
+| `OPENWA_TAG` | | `latest` | Image-Tag, z. B. `v0.39.2` oder ein `sha-…`-Tag zum Festpinnen |
 | `LOG_LEVEL` | | `info` | Log-Level |
 
 Der Inhalt von `docker-compose.ghcr.yml`:
@@ -125,7 +125,6 @@ services:
       PLUGINS_DIR: /app/data/plugins
     volumes:
       - openwa-data:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:2785/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
       interval: 30s
@@ -187,9 +186,9 @@ Hinter dem Nginx Proxy Manager brauchst du **einen** Proxy Host:
 
 Im Portainer-Stack: **Update the stack** → **Re-pull image and redeploy**. Die Daten bleiben im Volume `openwa-data`.
 
-Wer reproduzierbar bleiben will, setzt `OPENWA_TAG` auf einen konkreten Tag (z. B. `sha-abc1234`) und ändert ihn bewusst.
+Der Workflow baut eine **fest gepinnte Upstream-Version** (`UPSTREAM_REF` in `.github/workflows/docker-build-push.yml`, aktuell `v0.39.2`; amd64 und arm64). Ein neuer Upstream-Stand kommt erst an, wenn du den Tag dort änderst. Das Image trägt die Tags `latest`, `v0.39.2` und `sha-…`.
 
-Das Image wird bei jedem Push auf `main` und bei Tags `v*` neu gebaut (`.github/workflows/docker-build-push.yml`, amd64 und arm64).
+Wer reproduzierbar bleiben will, setzt `OPENWA_TAG` auf `v0.39.2` (oder einen `sha-…`-Tag) und ändert ihn bewusst.
 
 ---
 
@@ -198,7 +197,7 @@ Das Image wird bei jedem Push auf `main` und bei Tags `v*` neu gebaut (`.github/
 Nur nötig, wenn du ohne ghcr.io arbeiten willst. Den Build **nicht über Portainer** starten: Er dauert länger als das Proxy-Timeout (~100 s) und endet mit **Error 524**. Per SSH bauen:
 
 ```bash
-docker build https://github.com/rmyndharis/OpenWA.git#main -t openwa-api:local
+docker build https://github.com/rmyndharis/OpenWA.git#v0.39.2 -t openwa-api:local
 ```
 
 Danach im Stack `image: openwa-api:local` eintragen. Das Dashboard ist im Image enthalten, ein zweiter Build entfällt.
