@@ -12,8 +12,9 @@ services:
       NODE_ENV: production
       PORT: 2785
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      # Pflicht: im Portainer-Stack unter Environment variables setzen (openssl rand -hex 32)
-      API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt}
+      # Pflicht, mindestens 32 Zeichen (kuerzere Keys und Platzhalter lehnt OpenWA im Produktionsmodus ab).
+      # Im Portainer-Stack unter Environment variables setzen: openssl rand -hex 32
+      API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt (mind. 32 Zeichen, z. B. openssl rand -hex 32)}
       # Datenbank
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite

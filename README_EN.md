@@ -77,6 +77,8 @@ docker network create highfishNetwork
 openssl rand -hex 32
 ```
 
+> 🔑 The key must be **at least 32 characters** long. In production mode OpenWA refuses to start with a shorter key or a placeholder such as `dev-master-key`. `openssl rand -hex 32` returns 64 characters.
+
 ### 2. Create the stack in Portainer
 
 Stacks → **Add stack** → **Web editor** (paste the YAML below) or **Repository** (`https://github.com/jbkunama1/hAI.OpenWA.im.LAN`, compose path `docker-compose.ghcr.yml`).
@@ -85,7 +87,7 @@ Under **Environment variables** set:
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `API_MASTER_KEY` | ✅ | — | Master key for the API and dashboard login. The stack will not start without it. |
+| `API_MASTER_KEY` | ✅ | — | Master key for the API and dashboard login, **at least 32 characters**. The stack will not start without it, and the container will not start with a key that is too short. |
 | `OPENWA_PORT` | | `2785` | Host port for dashboard and API |
 | `OPENWA_TAG` | | `latest` | Image tag, e.g. `v0.39.2` or a `sha-…` tag to pin a version |
 | `LOG_LEVEL` | | `info` | Log level |
@@ -106,7 +108,7 @@ services:
       NODE_ENV: production
       PORT: 2785
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt}
+      API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt (mind. 32 Zeichen, z. B. openssl rand -hex 32)}
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
       ENGINE_TYPE: whatsapp-web.js
@@ -207,11 +209,23 @@ Then set `image: openwa-api:local` in the stack. The dashboard is part of the im
 ## 🐛 Known issues & solutions
 
 <details>
+<summary>❌ <b>Container restarts in a loop: "Refusing to start in production: insecure or default value for API_MASTER_KEY (below the 32-character minimum)"</b></summary>
+
+**Cause:** The `API_MASTER_KEY` is shorter than 32 characters or a placeholder (e.g. `dev-master-key`). OpenWA checks this at startup in production mode and exits, so the container keeps restarting.
+
+**Fix:** Generate a new key, set it as `API_MASTER_KEY` in the Portainer stack and redeploy the stack:
+```bash
+openssl rand -hex 32
+```
+The `openwa-data` volume stays untouched.
+</details>
+
+<details>
 <summary>❌ <b>Stack does not start: "API_MASTER_KEY fehlt"</b></summary>
 
 **Cause:** The env variable is not set in the Portainer stack.
 
-**Fix:** Add `API_MASTER_KEY` under *Environment variables* and redeploy the stack.
+**Fix:** Add `API_MASTER_KEY` under *Environment variables* (at least 32 characters) and redeploy the stack.
 </details>
 
 <details>
