@@ -4,7 +4,15 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  schedule:
+    # taeglich: neuester OpenWA-Release? Wenn ja, bauen und pushen
+    - cron: '17 4 * * *'
   workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 'Upstream-Tag, z. B. v0.40.0 (leer = neuester OpenWA-Release)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -13,15 +21,64 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: jbkunama1/openwa-api
-  # Upstream-Version fest pinnen; zum Aktualisieren hier den Tag aendern (https://github.com/rmyndharis/OpenWA/tags)
-  UPSTREAM_REF: v0.39.2
 
 # Das Dashboard steckt im Upstream-API-Image (NestJS ServeStatic, gleicher Port).
 # Es gibt kein eigenes Dashboard-Image und keine Build-Zeit-Variable VITE_API_URL.
 jobs:
+  resolve:
+    name: Resolve upstream version
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+      build: ${{ steps.exists.outputs.build }}
+    steps:
+      - name: Determine upstream release
+        id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ github.event.inputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          REF="${INPUT_REF:-}"
+          if [ -z "$REF" ]; then
+            REF="$(gh api repos/rmyndharis/OpenWA/releases/latest --jq .tag_name)"
+          fi
+          if ! [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unerwarteter Tag: $REF" >&2
+            exit 1
+          fi
+          echo "Upstream-Version: $REF"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check whether the image already exists
+        id: exists
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${REF}"
+          if [ "$EVENT" = "schedule" ] && docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "$IMAGE existiert bereits, nichts zu bauen."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-push:
     name: Build & push openwa-api
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
     runs-on: ubuntu-latest
+    env:
+      UPSTREAM_REF: ${{ needs.resolve.outputs.ref }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
