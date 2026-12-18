@@ -83,14 +83,18 @@ openssl rand -hex 32
 
 Stacks → **Add stack** → **Web editor** (paste the YAML below) or **Repository** (`https://github.com/jbkunama1/hAI.OpenWA.im.LAN`, compose path `docker-compose.ghcr.yml`).
 
-Under **Environment variables** set:
+Under **Environment variables** set (template: [`.env.example`](.env.example), loadable via "Load variables from .env file"):
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `API_MASTER_KEY` | ✅ | — | Master key for the API and dashboard login, **at least 32 characters**. The stack will not start without it, and the container will not start with a key that is too short. |
 | `CSP_UPGRADE_INSECURE_REQUESTS` | | `true` | Set to `false` when you open the dashboard over plain HTTP (`http://IP:2785`), otherwise it stays blank. Leave it at `true` behind an HTTPS proxy. |
+| `AUTO_START_SESSIONS` | | `true` | Start saved sessions again after a restart. Only sensible for a single instance. |
+| `ENABLE_SWAGGER` | | `false` | `true` enables the Swagger UI at `/api/docs` and the OpenAPI description at `/api/docs-json`. Both show the API schema without sign-in. |
+| `SSRF_ALLOWED_HOSTS` | | empty | Hosts or IPs in your LAN that webhooks may call, comma-separated (e.g. `192.168.1.10,n8n`). OpenWA blocks private addresses otherwise. |
+| `API_KEY_PEPPER` | | empty | Set **only before the very first start**. Set or changed later, it locks out every existing key. |
 | `OPENWA_PORT` | | `2785` | Host port for dashboard and API |
-| `OPENWA_TAG` | | `latest` | Image tag, e.g. `v0.39.2` or a `sha-…` tag to pin a version |
+| `OPENWA_TAG` | | `latest` | Image tag, e.g. `v0.40.0` or a `sha-…` tag to pin a version |
 | `LOG_LEVEL` | | `info` | Log level |
 
 Contents of `docker-compose.ghcr.yml`:
@@ -111,6 +115,10 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt (mind. 32 Zeichen, z. B. openssl rand -hex 32)}
       CSP_UPGRADE_INSECURE_REQUESTS: ${CSP_UPGRADE_INSECURE_REQUESTS:-true}
+      AUTO_START_SESSIONS: ${AUTO_START_SESSIONS:-true}
+      ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
+      SSRF_ALLOWED_HOSTS: "${SSRF_ALLOWED_HOSTS:-}"
+      API_KEY_PEPPER: "${API_KEY_PEPPER:-}"
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
       ENGINE_TYPE: whatsapp-web.js
@@ -162,13 +170,46 @@ curl -i http://YOUR_SERVER_IP:2785/api/health/detailed \
 
 ```
 🖥️  Dashboard:  http://YOUR_SERVER_IP:2785/
-📖  Swagger:    http://YOUR_SERVER_IP:2785/api/docs
+📖  Swagger:    http://YOUR_SERVER_IP:2785/api/docs   (only with ENABLE_SWAGGER=true)
 🔑  Login:      API_MASTER_KEY
 ```
 
 You do not need to enter an API URL in the dashboard: it talks to the API on its own origin.
 
 > ⚠️ If you open the dashboard directly over `http://`, set `CSP_UPGRADE_INSECURE_REQUESTS=false` in the stack first. Otherwise the browser upgrades the scripts to `https://` and the page stays blank.
+
+### Using the API
+
+Every request needs the `X-API-Key` header with your `API_MASTER_KEY`. For scripts, n8n or agents, create separate keys with a limited role or session in the dashboard instead.
+
+```bash
+# Create a session
+curl -X POST http://YOUR_SERVER_IP:2785/api/sessions \
+  -H "Content-Type: application/json" -H "X-API-Key: YOUR_API_MASTER_KEY" \
+  -d '{"name": "my-bot"}'
+
+# Start the session and fetch the QR code (scan it with WhatsApp)
+curl -X POST http://YOUR_SERVER_IP:2785/api/sessions/{sessionId}/start \
+  -H "X-API-Key: YOUR_API_MASTER_KEY"
+curl http://YOUR_SERVER_IP:2785/api/sessions/{sessionId}/qr \
+  -H "X-API-Key: YOUR_API_MASTER_KEY"
+
+# Send a message (chatId = number with country code, no + and no leading 0, plus @c.us)
+curl -X POST http://YOUR_SERVER_IP:2785/api/sessions/{sessionId}/messages/send-text \
+  -H "Content-Type: application/json" -H "X-API-Key: YOUR_API_MASTER_KEY" \
+  -d '{"chatId": "491701234567@c.us", "text": "Hello from OpenWA!"}'
+```
+
+**Setup in an external tool** (e.g. a connector with a connection test):
+
+| Field | Value |
+|---|---|
+| Base URL | `http://YOUR_SERVER_IP:2785/api` |
+| Health check path | `/health` (public) or `/health/detailed` (also checks the key) |
+| Authentication | API key in the `X-API-Key` header |
+| OpenAPI URL (optional) | `http://YOUR_SERVER_IP:2785/api/docs-json`, only with `ENABLE_SWAGGER=true` |
+
+> 🔔 Use a **dedicated test number**, not your main number. OpenWA uses unofficial WhatsApp clients, so there is always a risk of a ban (see the [upstream notes](https://github.com/rmyndharis/OpenWA#%EF%B8%8F-before-you-connect-a-number--please-read)).
 
 ---
 
@@ -192,9 +233,9 @@ Behind Nginx Proxy Manager you need **one** proxy host:
 
 In the Portainer stack: **Update the stack** → **Re-pull image and redeploy**. Your data stays in the `openwa-data` volume.
 
-The workflow builds a **pinned upstream version** (`UPSTREAM_REF` in `.github/workflows/docker-build-push.yml`, currently `v0.39.2`; amd64 and arm64). A newer upstream release only arrives once you change the tag there. The image carries the tags `latest`, `v0.39.2` and `sha-…`.
+The workflow `.github/workflows/docker-build-push.yml` checks **daily at 04:17 UTC** whether OpenWA has published a new release and then builds a new image automatically (amd64 and arm64). It carries the tags `latest`, the version number (e.g. `v0.40.0`) and `sha-…`. Your stack only pulls it on re-pull. Start the workflow manually under *Actions → Run workflow*, optionally with a specific upstream tag.
 
-For reproducible deployments set `OPENWA_TAG` to `v0.39.2` (or a `sha-…` tag) and change it deliberately.
+New versions can contain database migrations, which makes a rollback risky. Back up the `openwa-data` volume before updating. For reproducible deployments set `OPENWA_TAG` to a fixed version (or a `sha-…` tag) and change it deliberately.
 
 ---
 
@@ -203,7 +244,7 @@ For reproducible deployments set `OPENWA_TAG` to `v0.39.2` (or a `sha-…` tag) 
 Only needed if you want to work without ghcr.io. **Do not** start the build through Portainer: it takes longer than the proxy timeout (~100 s) and fails with **Error 524**. Build via SSH:
 
 ```bash
-docker build https://github.com/rmyndharis/OpenWA.git#v0.39.2 -t openwa-api:local
+docker build https://github.com/rmyndharis/OpenWA.git#v0.40.0 -t openwa-api:local
 ```
 
 Then set `image: openwa-api:local` in the stack. The dashboard is part of the image, so there is no second build.
@@ -256,6 +297,38 @@ curl -H "X-API-Key: YOUR_KEY" http://YOUR_SERVER_IP:2785/api/health/detailed
 </details>
 
 <details>
+<summary>❌ <b>/api/docs or /api/docs-json returns 404</b></summary>
+
+**Cause:** Swagger is off by default in production mode.
+
+**Fix:** Set `ENABLE_SWAGGER=true` in the stack and redeploy. The page shows the API schema without sign-in, so only enable it in trusted networks.
+</details>
+
+<details>
+<summary>❌ <b>A tool's connection test reports 404 at the base URL</b></summary>
+
+**Cause:** There is no endpoint at `http://IP:2785/api` itself. The tool needs a path to test.
+
+**Fix:** Use `/health` (public) or `/health/detailed` (with `X-API-Key`) as the health check path.
+</details>
+
+<details>
+<summary>❌ <b>A webhook to a LAN address is rejected</b></summary>
+
+**Cause:** OpenWA blocks webhook targets in private address ranges (SSRF protection).
+
+**Fix:** Add the host to `SSRF_ALLOWED_HOSTS`, comma-separated (e.g. `192.168.1.10,n8n`), and redeploy the stack.
+</details>
+
+<details>
+<summary>❌ <b>Sessions are disconnected after a restart</b></summary>
+
+**Cause:** Upstream only restarts saved sessions when `AUTO_START_SESSIONS` is on.
+
+**Fix:** This compose file sets it to `true` by default. Check that you did not set it to `false` in the stack and that you use the current compose file.
+</details>
+
+<details>
 <summary>❌ <b>Dashboard login fails although the key is correct</b></summary>
 
 **Cause:** The browser does not store the session cookie. This happens with a domain that is not the API's site, with blocked third-party cookies, or with a `Secure` cookie over plain HTTP (upstream FAQ).
@@ -287,7 +360,7 @@ curl -H "X-API-Key: YOUR_KEY" http://YOUR_SERVER_IP:2785/api/health/detailed
 |---|---|---|---|
 | 🖥️ Dashboard | `2785` | `http://IP:2785/` | Web UI |
 | 🤖 API | `2785` | `http://IP:2785/api` | REST API |
-| 📖 Swagger | `2785` | `http://IP:2785/api/docs` | Interactive API docs |
+| 📖 Swagger | `2785` | `http://IP:2785/api/docs` | Interactive API docs (only with `ENABLE_SWAGGER=true`) |
 
 ---
 

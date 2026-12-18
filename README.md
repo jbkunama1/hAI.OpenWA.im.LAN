@@ -83,14 +83,18 @@ openssl rand -hex 32
 
 Stacks → **Add stack** → **Web editor** (YAML unten einfügen) oder **Repository** (`https://github.com/jbkunama1/hAI.OpenWA.im.LAN`, Compose path `docker-compose.ghcr.yml`).
 
-Unter **Environment variables** trägst du ein:
+Unter **Environment variables** trägst du ein (Vorlage: [`.env.example`](.env.example), per „Load variables from .env file" ladbar):
 
 | Variable | Pflicht | Standard | Bedeutung |
 |---|---|---|---|
 | `API_MASTER_KEY` | ✅ | — | Master-Key für API und Dashboard-Login, **mindestens 32 Zeichen**. Der Stack startet nicht ohne, der Container nicht mit einem zu kurzen Key. |
 | `CSP_UPGRADE_INSECURE_REQUESTS` | | `true` | Bei Zugriff über reines HTTP (`http://IP:2785`) auf `false` setzen, sonst bleibt das Dashboard leer. Hinter einem HTTPS-Proxy auf `true` lassen. |
+| `AUTO_START_SESSIONS` | | `true` | Sessions nach einem Neustart automatisch wieder starten. Nur bei einer einzelnen Instanz sinnvoll. |
+| `ENABLE_SWAGGER` | | `false` | `true` schaltet die Swagger-UI unter `/api/docs` und die OpenAPI-Beschreibung unter `/api/docs-json` frei. Sie zeigen das API-Schema ohne Anmeldung. |
+| `SSRF_ALLOWED_HOSTS` | | leer | Hosts oder IPs im LAN, an die Webhooks gehen dürfen, kommagetrennt (z. B. `192.168.1.10,n8n`). Private Adressen blockiert OpenWA sonst. |
+| `API_KEY_PEPPER` | | leer | Nur **vor dem allerersten Start** setzen. Später gesetzt oder geändert sperrt er alle vorhandenen Keys aus. |
 | `OPENWA_PORT` | | `2785` | Host-Port für Dashboard und API |
-| `OPENWA_TAG` | | `latest` | Image-Tag, z. B. `v0.39.2` oder ein `sha-…`-Tag zum Festpinnen |
+| `OPENWA_TAG` | | `latest` | Image-Tag, z. B. `v0.40.0` oder ein `sha-…`-Tag zum Festpinnen |
 | `LOG_LEVEL` | | `info` | Log-Level |
 
 Der Inhalt von `docker-compose.ghcr.yml`:
@@ -111,6 +115,10 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt (mind. 32 Zeichen, z. B. openssl rand -hex 32)}
       CSP_UPGRADE_INSECURE_REQUESTS: ${CSP_UPGRADE_INSECURE_REQUESTS:-true}
+      AUTO_START_SESSIONS: ${AUTO_START_SESSIONS:-true}
+      ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
+      SSRF_ALLOWED_HOSTS: "${SSRF_ALLOWED_HOSTS:-}"
+      API_KEY_PEPPER: "${API_KEY_PEPPER:-}"
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
       ENGINE_TYPE: whatsapp-web.js
@@ -162,13 +170,46 @@ curl -i http://DEINE_SERVER_IP:2785/api/health/detailed \
 
 ```
 🖥️  Dashboard:  http://DEINE_SERVER_IP:2785/
-📖  Swagger:    http://DEINE_SERVER_IP:2785/api/docs
+📖  Swagger:    http://DEINE_SERVER_IP:2785/api/docs   (nur mit ENABLE_SWAGGER=true)
 🔑  Login:      API_MASTER_KEY
 ```
 
 Eine API-URL musst du im Dashboard nicht eintragen: Es spricht die API auf der eigenen Origin an.
 
 > ⚠️ Rufst du das Dashboard direkt über `http://` auf, setze vorher `CSP_UPGRADE_INSECURE_REQUESTS=false` im Stack. Sonst stuft der Browser die Skripte auf `https://` hoch und die Seite bleibt leer.
+
+### API nutzen
+
+Jeder Aufruf braucht den Header `X-API-Key` mit deinem `API_MASTER_KEY`. Für Skripte, n8n oder Agenten legst du im Dashboard besser eigene Keys mit begrenzter Rolle oder Session an.
+
+```bash
+# Session anlegen
+curl -X POST http://DEINE_SERVER_IP:2785/api/sessions \
+  -H "Content-Type: application/json" -H "X-API-Key: DEIN_API_MASTER_KEY" \
+  -d '{"name": "my-bot"}'
+
+# Session starten und QR-Code holen (mit WhatsApp scannen)
+curl -X POST http://DEINE_SERVER_IP:2785/api/sessions/{sessionId}/start \
+  -H "X-API-Key: DEIN_API_MASTER_KEY"
+curl http://DEINE_SERVER_IP:2785/api/sessions/{sessionId}/qr \
+  -H "X-API-Key: DEIN_API_MASTER_KEY"
+
+# Nachricht senden (chatId = Nummer mit Landesvorwahl, ohne + und führende 0, plus @c.us)
+curl -X POST http://DEINE_SERVER_IP:2785/api/sessions/{sessionId}/messages/send-text \
+  -H "Content-Type: application/json" -H "X-API-Key: DEIN_API_MASTER_KEY" \
+  -d '{"chatId": "491701234567@c.us", "text": "Hallo von OpenWA!"}'
+```
+
+**Einrichtung in einem externen Tool** (z. B. Konnektor mit Verbindungstest):
+
+| Feld | Wert |
+|---|---|
+| Basis-URL | `http://DEINE_SERVER_IP:2785/api` |
+| Health-Check-Pfad | `/health` (öffentlich) oder `/health/detailed` (prüft zusätzlich den Key) |
+| Authentifizierung | API-Key im Header `X-API-Key` |
+| OpenAPI-URL (optional) | `http://DEINE_SERVER_IP:2785/api/docs-json`, nur mit `ENABLE_SWAGGER=true` |
+
+> 🔔 Verwende eine **eigene Testnummer**, nicht deine Hauptnummer. OpenWA nutzt inoffizielle WhatsApp-Clients, ein Sperrrisiko besteht immer (siehe [Upstream-Hinweise](https://github.com/rmyndharis/OpenWA#%EF%B8%8F-before-you-connect-a-number--please-read)).
 
 ---
 
@@ -192,9 +233,9 @@ Hinter dem Nginx Proxy Manager brauchst du **einen** Proxy Host:
 
 Im Portainer-Stack: **Update the stack** → **Re-pull image and redeploy**. Die Daten bleiben im Volume `openwa-data`.
 
-Der Workflow baut eine **fest gepinnte Upstream-Version** (`UPSTREAM_REF` in `.github/workflows/docker-build-push.yml`, aktuell `v0.39.2`; amd64 und arm64). Ein neuer Upstream-Stand kommt erst an, wenn du den Tag dort änderst. Das Image trägt die Tags `latest`, `v0.39.2` und `sha-…`.
+Der Workflow `.github/workflows/docker-build-push.yml` prüft **täglich um 04:17 UTC**, ob OpenWA einen neuen Release veröffentlicht hat, und baut dann automatisch ein neues Image (amd64 und arm64). Es trägt die Tags `latest`, die Versionsnummer (z. B. `v0.40.0`) und `sha-…`. Dein Stack zieht es erst beim Re-pull. Manuell startest du den Workflow unter *Actions → Run workflow*, optional mit einem bestimmten Upstream-Tag.
 
-Wer reproduzierbar bleiben will, setzt `OPENWA_TAG` auf `v0.39.2` (oder einen `sha-…`-Tag) und ändert ihn bewusst.
+Neue Versionen können Datenbank-Migrationen enthalten, ein Rollback ist dann heikel. Sichere vor einem Update das Volume `openwa-data`. Wer reproduzierbar bleiben will, setzt `OPENWA_TAG` auf eine feste Version (oder einen `sha-…`-Tag) und ändert sie bewusst.
 
 ---
 
@@ -203,7 +244,7 @@ Wer reproduzierbar bleiben will, setzt `OPENWA_TAG` auf `v0.39.2` (oder einen `s
 Nur nötig, wenn du ohne ghcr.io arbeiten willst. Den Build **nicht über Portainer** starten: Er dauert länger als das Proxy-Timeout (~100 s) und endet mit **Error 524**. Per SSH bauen:
 
 ```bash
-docker build https://github.com/rmyndharis/OpenWA.git#v0.39.2 -t openwa-api:local
+docker build https://github.com/rmyndharis/OpenWA.git#v0.40.0 -t openwa-api:local
 ```
 
 Danach im Stack `image: openwa-api:local` eintragen. Das Dashboard ist im Image enthalten, ein zweiter Build entfällt.
@@ -256,6 +297,38 @@ curl -H "X-API-Key: DEIN_KEY" http://DEINE_SERVER_IP:2785/api/health/detailed
 </details>
 
 <details>
+<summary>❌ <b>/api/docs oder /api/docs-json liefert 404</b></summary>
+
+**Ursache:** Swagger ist im Produktionsmodus standardmäßig aus.
+
+**Lösung:** `ENABLE_SWAGGER=true` im Stack setzen und neu deployen. Die Seite zeigt das API-Schema ohne Anmeldung, schalte sie nur in vertrauenswürdigen Netzen frei.
+</details>
+
+<details>
+<summary>❌ <b>Verbindungstest eines Tools meldet 404 an der Basis-URL</b></summary>
+
+**Ursache:** Unter `http://IP:2785/api` selbst gibt es keinen Endpunkt. Das Tool braucht einen Pfad zum Testen.
+
+**Lösung:** Als Health-Check-Pfad `/health` (öffentlich) oder `/health/detailed` (mit `X-API-Key`) eintragen.
+</details>
+
+<details>
+<summary>❌ <b>Webhook an eine LAN-Adresse wird abgelehnt</b></summary>
+
+**Ursache:** OpenWA blockiert Webhook-Ziele in privaten Adressbereichen (SSRF-Schutz).
+
+**Lösung:** Den Host in `SSRF_ALLOWED_HOSTS` eintragen, kommagetrennt (z. B. `192.168.1.10,n8n`), und den Stack neu deployen.
+</details>
+
+<details>
+<summary>❌ <b>Sessions sind nach einem Neustart getrennt</b></summary>
+
+**Ursache:** Upstream startet gespeicherte Sessions nur, wenn `AUTO_START_SESSIONS` an ist.
+
+**Lösung:** In dieser Compose-Datei ist sie standardmäßig `true`. Prüfe, dass du sie im Stack nicht auf `false` gesetzt hast, und dass du die aktuelle Compose-Datei nutzt.
+</details>
+
+<details>
 <summary>❌ <b>Dashboard-Login klappt nicht, obwohl der Key stimmt</b></summary>
 
 **Ursache:** Der Browser speichert das Session-Cookie nicht. Das passiert bei einer Domain, die nicht zur API gehört, bei blockierten Drittanbieter-Cookies oder bei einem `Secure`-Cookie über reines HTTP (Upstream-FAQ).
@@ -287,7 +360,7 @@ curl -H "X-API-Key: DEIN_KEY" http://DEINE_SERVER_IP:2785/api/health/detailed
 |---|---|---|---|
 | 🖥️ Dashboard | `2785` | `http://IP:2785/` | Web-UI |
 | 🤖 API | `2785` | `http://IP:2785/api` | REST API |
-| 📖 Swagger | `2785` | `http://IP:2785/api/docs` | Interaktive API-Doku |
+| 📖 Swagger | `2785` | `http://IP:2785/api/docs` | Interaktive API-Doku (nur mit `ENABLE_SWAGGER=true`) |
 
 ---
 
