@@ -88,6 +88,7 @@ Unter **Environment variables** trägst du ein:
 | Variable | Pflicht | Standard | Bedeutung |
 |---|---|---|---|
 | `API_MASTER_KEY` | ✅ | — | Master-Key für API und Dashboard-Login, **mindestens 32 Zeichen**. Der Stack startet nicht ohne, der Container nicht mit einem zu kurzen Key. |
+| `CSP_UPGRADE_INSECURE_REQUESTS` | | `true` | Bei Zugriff über reines HTTP (`http://IP:2785`) auf `false` setzen, sonst bleibt das Dashboard leer. Hinter einem HTTPS-Proxy auf `true` lassen. |
 | `OPENWA_PORT` | | `2785` | Host-Port für Dashboard und API |
 | `OPENWA_TAG` | | `latest` | Image-Tag, z. B. `v0.39.2` oder ein `sha-…`-Tag zum Festpinnen |
 | `LOG_LEVEL` | | `info` | Log-Level |
@@ -109,6 +110,7 @@ services:
       PORT: 2785
       LOG_LEVEL: ${LOG_LEVEL:-info}
       API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt (mind. 32 Zeichen, z. B. openssl rand -hex 32)}
+      CSP_UPGRADE_INSECURE_REQUESTS: ${CSP_UPGRADE_INSECURE_REQUESTS:-true}
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
       ENGINE_TYPE: whatsapp-web.js
@@ -166,6 +168,8 @@ curl -i http://DEINE_SERVER_IP:2785/api/health/detailed \
 
 Eine API-URL musst du im Dashboard nicht eintragen: Es spricht die API auf der eigenen Origin an.
 
+> ⚠️ Rufst du das Dashboard direkt über `http://` auf, setze vorher `CSP_UPGRADE_INSECURE_REQUESTS=false` im Stack. Sonst stuft der Browser die Skripte auf `https://` hoch und die Seite bleibt leer.
+
 ---
 
 ## 🌐 Reverse Proxy
@@ -180,7 +184,7 @@ Hinter dem Nginx Proxy Manager brauchst du **einen** Proxy Host:
 | Websockets Support | ✅ an (Live-Updates im Dashboard laufen über Socket.IO) |
 | SSL | Let's Encrypt / dein Zertifikat, HTTP→HTTPS erzwingen |
 
-> 🔒 Das Dashboard meldet dich über ein Session-Cookie an (`HttpOnly; SameSite=Strict`, Upstream). Betreibe es deshalb über **HTTPS** und biete Dashboard und API unter **derselben Domain** an.
+> 🔒 Das Dashboard meldet dich über ein Session-Cookie an (`HttpOnly; SameSite=Strict`, Upstream). Betreibe es deshalb über **HTTPS** und biete Dashboard und API unter **derselben Domain** an. `CSP_UPGRADE_INSECURE_REQUESTS` bleibt dann auf dem Standard `true`.
 
 ---
 
@@ -207,6 +211,14 @@ Danach im Stack `image: openwa-api:local` eintragen. Das Dashboard ist im Image 
 ---
 
 ## 🐛 Bekannte Probleme & Lösungen
+
+<details>
+<summary>❌ <b>Dashboard bleibt leer, Container ist healthy</b></summary>
+
+**Ursache:** Du rufst das Dashboard über reines HTTP auf. Im Produktionsmodus ist die Content-Security-Policy `upgrade-insecure-requests` standardmäßig an: Der Browser stuft die Skripte auf `https://` hoch, dort antwortet nichts, und die Seite bleibt leer. Im Log steht dazu eine Warnung („Dashboard: CSP upgrade-insecure-requests is ON …").
+
+**Lösung:** Im Portainer-Stack `CSP_UPGRADE_INSECURE_REQUESTS=false` setzen, neu deployen und die Seite hart neu laden (Strg+F5). Oder das Dashboard über den Reverse Proxy mit HTTPS aufrufen und die Variable auf `true` lassen.
+</details>
 
 <details>
 <summary>❌ <b>Container startet in Dauerschleife: „Refusing to start in production: insecure or default value for API_MASTER_KEY (below the 32-character minimum)"</b></summary>
