@@ -15,6 +15,9 @@ services:
       # Pflicht, mindestens 32 Zeichen (kuerzere Keys und Platzhalter lehnt OpenWA im Produktionsmodus ab).
       # Im Portainer-Stack unter Environment variables setzen: openssl rand -hex 32
       API_MASTER_KEY: ${API_MASTER_KEY:?API_MASTER_KEY fehlt (mind. 32 Zeichen, z. B. openssl rand -hex 32)}
+      # Dashboard ueber reines HTTP (http://IP:2785): auf false setzen, sonst bleibt die Oberflaeche leer.
+      # Hinter einem HTTPS-Proxy auf true (Standard) lassen.
+      CSP_UPGRADE_INSECURE_REQUESTS: ${CSP_UPGRADE_INSECURE_REQUESTS:-true}
       # Datenbank
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
