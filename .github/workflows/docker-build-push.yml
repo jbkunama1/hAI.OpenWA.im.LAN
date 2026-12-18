@@ -13,9 +13,11 @@ permissions:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: jbkunama1/openwa-api
+  # Upstream-Version fest pinnen; zum Aktualisieren hier den Tag aendern (https://github.com/rmyndharis/OpenWA/tags)
+  UPSTREAM_REF: v0.39.2
 
-# Das Dashboard steckt seit Upstream im API-Image (NestJS ServeStatic, gleicher Port).
-# Es gibt kein eigenes Dashboard-Image und keine Build-Zeit-Variable VITE_API_URL mehr.
+# Das Dashboard steckt im Upstream-API-Image (NestJS ServeStatic, gleicher Port).
+# Es gibt kein eigenes Dashboard-Image und keine Build-Zeit-Variable VITE_API_URL.
 jobs:
   build-and-push:
     name: Build & push openwa-api
@@ -47,12 +49,13 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
+            type=raw,value=${{ env.UPSTREAM_REF }}
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
-          context: https://github.com/rmyndharis/OpenWA.git#main
+          context: https://github.com/rmyndharis/OpenWA.git#${{ env.UPSTREAM_REF }}
           file: Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
