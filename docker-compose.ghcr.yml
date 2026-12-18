@@ -1,7 +1,7 @@
 services:
 
   # OpenWA API inkl. Dashboard (gleicher Port, gleiche Origin)
-  # Dashboard: http://<host>:2785/   API: http://<host>:2785/api   Swagger: /api/docs
+  # Dashboard: http://<host>:2785/   API: http://<host>:2785/api   Swagger: /api/docs (nur mit ENABLE_SWAGGER=true)
   openwa-api:
     image: ghcr.io/jbkunama1/openwa-api:${OPENWA_TAG:-latest}
     container_name: openwa
@@ -18,6 +18,16 @@ services:
       # Dashboard ueber reines HTTP (http://IP:2785): auf false setzen, sonst bleibt die Oberflaeche leer.
       # Hinter einem HTTPS-Proxy auf true (Standard) lassen.
       CSP_UPGRADE_INSECURE_REQUESTS: ${CSP_UPGRADE_INSECURE_REQUESTS:-true}
+      # Sessions nach einem Neustart automatisch wieder starten (nur bei einer Instanz sinnvoll).
+      AUTO_START_SESSIONS: ${AUTO_START_SESSIONS:-true}
+      # Swagger-UI unter /api/docs (in Produktion sonst aus; zeigt das API-Schema ohne Anmeldung).
+      ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
+      # Webhook-Ziele im LAN freigeben, kommagetrennt (z. B. 192.168.1.10,n8n).
+      # Leer: der SSRF-Schutz blockiert private Adressen.
+      SSRF_ALLOWED_HOSTS: "${SSRF_ALLOWED_HOSTS:-}"
+      # API-Key-Pepper: nur VOR dem allerersten Start setzen. Spaeter gesetzt oder geaendert
+      # sperrt er alle vorhandenen Keys aus. Leer lassen, wenn du ihn nicht brauchst.
+      API_KEY_PEPPER: "${API_KEY_PEPPER:-}"
       # Datenbank
       DATABASE_TYPE: sqlite
       DATABASE_NAME: /app/data/openwa.sqlite
